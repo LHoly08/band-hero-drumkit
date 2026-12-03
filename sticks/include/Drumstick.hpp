@@ -6,6 +6,8 @@
 
 #include "bno085.h"
 #include "driver/i2c_master.h"
+#include "esp_adc/adc_cali.h"
+#include "esp_adc/adc_oneshot.h"
 
 #include "SerialMAC.hpp"
 #include "Utils.hpp"
@@ -37,6 +39,8 @@ private:
    reset_pending - 2
   */
   std::uint8_t m_condition{};
+  ::adc_oneshot_unit_handle_t m_battery_adc{};
+  ::adc_cali_handle_t m_battery_calibration{};
   ::i2c_master_bus_handle_t m_bus{};
   ::i2c_master_dev_handle_t m_device{};
   ::bno085_handle_t m_sensor{};
@@ -51,6 +55,8 @@ private:
   static void serial_input_task(void *context) noexcept;
   void update_peer(const bh::SerialMAC::Address &address) noexcept;
 
+  ::esp_err_t start_battery_monitor() noexcept;
+  ::esp_err_t read_battery_mv(int &battery_mv) noexcept;
   ::esp_err_t start_sensor() noexcept;
   void request_calibration() noexcept;
   void update_position(const ::bno085_sensor_value_t &value) noexcept;

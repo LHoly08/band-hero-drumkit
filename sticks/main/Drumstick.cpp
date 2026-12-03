@@ -15,6 +15,7 @@
 #include "SerialCommand.hpp"
 #include "Utils.hpp"
 #include "bno085.h"
+#include "esp_adc/adc_cali_scheme.h"
 #include "esp_attr.h"
 #include "esp_err.h"
 #include "esp_event.h"
@@ -47,6 +48,12 @@ static_assert(std::atomic<float>::is_always_lock_free);
 constexpr float HIT_SPEED_SCALE = 3.0f;
 constexpr float HIT_THRESHOLD_ANGULAR = 6.0f;
 constexpr float HIT_RELEASE_THRESHOLD_ANGULAR = 0.5f;
+
+constexpr auto BATTERY_CHANNEL = ::ADC_CHANNEL_1; // D1 / GPIO 1
+constexpr auto BATTERY_ATTEN = ::ADC_ATTEN_DB_12;
+constexpr int BATTERY_LOW_MV = 3700;
+constexpr int BATTERY_RECOVERED_MV = 3850;
+constexpr std::int64_t BATTERY_INTERVAL_US = 10'000'000;
 
 constexpr char NVS_NAMESPACE[] = "drumstick";
 constexpr char NVS_PEER_KEY[] = "receiver_mac";
@@ -135,6 +142,7 @@ inline static constexpr bool get_condition(std::uint8_t conditions) {
 } // namespace
 
 bh::Drumstick::Drumstick() noexcept {
+  ESP_ERROR_CHECK(bh::set_led(bh::RED_LED_PIN, false));
   for (const auto pin :
        {bh::GREEN_LED_PIN, bh::RED_LED_PIN, bh::SENSOR_RESET_PIN}) {
     ESP_ERROR_CHECK(::gpio_hold_dis(pin));
@@ -143,9 +151,12 @@ bh::Drumstick::Drumstick() noexcept {
   leds.pin_bit_mask = (1ULL << bh::GREEN_LED_PIN) | (1ULL << bh::RED_LED_PIN);
   leds.mode = ::GPIO_MODE_OUTPUT;
   ESP_ERROR_CHECK(::gpio_config(&leds));
-  ESP_ERROR_CHECK(::gpio_set_level(bh::GREEN_LED_PIN, 1));
-  // No battery voltage divider is installed, so low battery cannot be measured.
-  ESP_ERROR_CHECK(::gpio_set_level(bh::RED_LED_PIN, 0));
+  ESP_ERROR_CHECK(bh::set_led(bh::GREEN_LED_PIN, true));
+
+  const auto battery_status = start_battery_monitor();
+  if (battery_status != ESP_OK) {
+    ESP_LOGW("sticks", "Battery indicator unavailable: %s", ::esp_err_to_name(battery_status));
+  }
 
   ESP_ERROR_CHECK(::esp_event_loop_create_default());
 
@@ -358,7 +369,7 @@ void bh::Drumstick::update_peer(
 }
 
 ::esp_err_t bh::Drumstick::start_sensor() noexcept {
-  ESP_ERROR_CHECK(::gpio_set_level(bh::GREEN_LED_PIN, 1));
+  ESP_ERROR_CHECK(bh::set_led(bh::GREEN_LED_PIN, true));
   set_condition<false, Condition::has_orientation, Condition::hit_armed>(
       m_condition);
   m_top_hit_speed = 0.0f;
@@ -400,7 +411,13 @@ bh::Drumstick::~Drumstick() noexcept {
   if (m_peer_updates) {
     ::vQueueDelete(m_peer_updates);
   }
-  (void)::gpio_set_level(bh::GREEN_LED_PIN, 0);
+  if (m_battery_calibration) {
+    (void)::adc_cali_delete_scheme_curve_fitting(m_battery_calibration);
+  }
+  if (m_battery_adc) {
+    (void)::adc_oneshot_del_unit(m_battery_adc);
+  }
+  (void)bh::set_led(bh::GREEN_LED_PIN, false);
   ::gpio_isr_handler_remove(::GPIO_NUM_2);
   ::bno085_deinit(m_sensor);
   (void)::i2c_master_bus_rm_device(m_device);
@@ -461,7 +478,7 @@ void bh::Drumstick::update_position(
     m_offset = moved;
     m_top_hit_speed = 0.0f;
     set_condition<false, Condition::reset_pending>(m_condition);
-    ESP_ERROR_CHECK(::gpio_set_level(bh::GREEN_LED_PIN, 0));
+    ESP_ERROR_CHECK(bh::set_led(bh::GREEN_LED_PIN, false));
     const auto p = m_tracking.position();
     ESP_LOGI("sticks",
              "XYZ calibrated: X=%.3f Y=%.3f Z=%.3f m "
@@ -553,7 +570,7 @@ void bh::Drumstick::detect_hit(const ::bno085_sensor_value_t &value) noexcept {
 }
 
 void bh::Drumstick::request_calibration() noexcept {
-  ESP_ERROR_CHECK(::gpio_set_level(bh::GREEN_LED_PIN, 1));
+  ESP_ERROR_CHECK(bh::set_led(bh::GREEN_LED_PIN, true));
   m_tracking.invalidate();
   m_top_hit_speed = 0.0f;
   set_condition<true, Condition::reset_pending>(m_condition);
@@ -561,9 +578,51 @@ void bh::Drumstick::request_calibration() noexcept {
       m_condition);
 }
 
+::esp_err_t bh::Drumstick::start_battery_monitor() noexcept {
+  ::adc_oneshot_unit_init_cfg_t unit{};
+  unit.unit_id = ::ADC_UNIT_1;
+  auto status = ::adc_oneshot_new_unit(&unit, &m_battery_adc);
+  if (status != ESP_OK) {
+    return status;
+  }
+
+  ::adc_oneshot_chan_cfg_t channel{};
+  channel.atten = BATTERY_ATTEN;
+  channel.bitwidth = ::ADC_BITWIDTH_DEFAULT;
+  status = ::adc_oneshot_config_channel(m_battery_adc, BATTERY_CHANNEL, &channel);
+  if (status != ESP_OK) {
+    return status;
+  }
+
+  ::adc_cali_curve_fitting_config_t calibration{};
+  calibration.unit_id = unit.unit_id;
+  calibration.chan = BATTERY_CHANNEL;
+  calibration.atten = channel.atten;
+  calibration.bitwidth = channel.bitwidth;
+  return ::adc_cali_create_scheme_curve_fitting(&calibration, &m_battery_calibration);
+}
+
+::esp_err_t bh::Drumstick::read_battery_mv(int &battery_mv) noexcept {
+  constexpr int samples = 16;
+  int sum_mv = 0;
+  for (int i = 0; i < samples; ++i) {
+    int pin_mv = 0;
+    const auto status = ::adc_oneshot_get_calibrated_result(
+        m_battery_adc, m_battery_calibration, BATTERY_CHANNEL, &pin_mv);
+    if (status != ESP_OK) {
+      return status;
+    }
+    sum_mv += pin_mv;
+  }
+  battery_mv = 2 * sum_mv / samples; // Two equal 200 kOhm resistors halve VBAT.
+  return ESP_OK;
+}
+
 void bh::Drumstick::loop() noexcept {
   using Action = bh::ButtonPress::Action;
 
+  std::int64_t next_battery_check_us = 0;
+  bool battery_low = false;
   bh::ButtonPress button;
   // Resample to confirm a stable press, even without sensor data.
   constexpr ::TickType_t button_poll_ticks =
@@ -608,6 +667,20 @@ void bh::Drumstick::loop() noexcept {
 
     if (m_sensor) {
       ::bno085_service(m_sensor);
+    }
+    const auto now_us = ::esp_timer_get_time();
+    if (m_battery_calibration && now_us >= next_battery_check_us) {
+      next_battery_check_us = now_us + BATTERY_INTERVAL_US;
+      int battery_mv = 0;
+      const auto status = read_battery_mv(battery_mv);
+      if (status == ESP_OK) {
+        battery_low = battery_low ? battery_mv < BATTERY_RECOVERED_MV
+                                  : battery_mv <= BATTERY_LOW_MV;
+        ESP_ERROR_CHECK(bh::set_led(bh::RED_LED_PIN, battery_low));
+        ESP_LOGD("sticks", "Battery: %d mV", battery_mv);
+      } else {
+        ESP_LOGW("sticks", "Battery read failed: %s", ::esp_err_to_name(status));
+      }
     }
 #if BH_DEBUG
     report_send_results();

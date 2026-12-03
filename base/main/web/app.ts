@@ -57,15 +57,16 @@ let saving = false;
 let alternateUpload = false;
 let uploading = false;
 
-function toleranceMeters(): number | null {
-  const cm = toleranceCm.valueAsNumber;
+function metersFromCentimeters(input: HTMLInputElement): number | null {
+  const cm = input.valueAsNumber;
   // The editor uses centimeters. Lua and the hit test use meters at float32
   // precision.
   const meters = Math.fround(cm / 100);
   return cm >= 0 && Number.isFinite(meters) ? meters : null;
 }
 
-function displayCentimeters(meters: number): string {
+function displayCentimeters(meters: number | null | undefined): string {
+  if (meters == null) return "";
   // Use the shortest decimal precision that preserves the stored float on save.
   const stored = Math.fround(meters);
   for (let precision = 1; precision <= 9; precision++) {
@@ -78,7 +79,7 @@ function displayCentimeters(meters: number): string {
 }
 
 function kitJson(): string {
-  return JSON.stringify({ pads, tolerance: toleranceMeters(), macAddress: macAddress.value.trim() });
+  return JSON.stringify({ pads, tolerance: metersFromCentimeters(toleranceCm), macAddress: macAddress.value.trim() });
 }
 
 function showStatus(message: string, error = false): void {
@@ -181,11 +182,11 @@ function renderInspector(): void {
     x.value = String(pad.position.x ?? "");
     y.value = String(pad.position.y ?? "");
     z.value = String(pad.position.z ?? "");
-    radius.value = String(pad.radius ?? "");
+    radius.value = displayCentimeters(pad.radius);
     tilt.value = String(pad.tilt ?? "");
     alternate.checked = pad.alternate_radius !== undefined || pad.alternate_audio !== undefined;
     alternateFields.hidden = !alternate.checked;
-    alternateRadius.value = String(pad.alternate_radius ?? "");
+    alternateRadius.value = displayCentimeters(pad.alternate_radius);
     alternateAudio.value = pad.alternate_audio ?? "";
     element("alternate-zone").textContent = pad.type === "Drum" ? "outer zone" : "inner zone";
   }
@@ -266,9 +267,9 @@ function updateFields(event: Event): void {
     renderPacketMap();
   } else {
     pad.position = { x: numberValue(x), y: numberValue(y), z: numberValue(z) };
-    pad.radius = numberValue(radius);
+    pad.radius = metersFromCentimeters(radius);
     pad.tilt = tilt.value || tilt.validity.badInput ? numberValue(tilt) : undefined;
-    pad.alternate_radius = alternate.checked ? numberValue(alternateRadius) : undefined;
+    pad.alternate_radius = alternate.checked ? metersFromCentimeters(alternateRadius) : undefined;
     pad.alternate_audio = alternate.checked ? alternateAudio.value : undefined;
     alternateFields.hidden = !alternate.checked;
   }
@@ -397,7 +398,7 @@ async function loadKit(): Promise<void> {
 }
 
 async function saveKit(): Promise<void> {
-  if (toleranceMeters() === null) {
+  if (metersFromCentimeters(toleranceCm) === null) {
     showStatus("Enter a finite, nonnegative hit tolerance in centimeters within the float32 range.", true);
     toleranceCm.focus();
     return;

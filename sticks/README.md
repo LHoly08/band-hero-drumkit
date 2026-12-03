@@ -147,13 +147,25 @@ Power-on and button wake both start the drumstick directly, without state classe
 Timing constants and the button pin are in `include/ButtonPress.hpp` and
 `include/Utils.hpp`, respectively (currently GPIO 0).
 
-External LEDs are active-high: `GREEN_LED_PIN` (GPIO 20) stays on until a valid
-calibration completes, and turns on again when recalibrating.
-`RED_LED_PIN` (GPIO 19) is reserved for low battery and currently stays off:
-the XIAO ESP32-C6 needs an external battery voltage divider, and none is installed.
-See [Seeed's battery measurement instructions](https://wiki.seeedstudio.com/xiao_esp32c6_getting_started/#reading-battery-voltage).
-The state button already uses A0/GPIO 0, so a future battery divider must use a
-different free ADC pin. `SENSOR_RESET_PIN` is GPIO 21.
+Both channels of the bicolor LED are active-low. Green (GPIO 20) stays on until
+a valid calibration completes and turns on again when recalibrating.
+Red (D8/GPIO 19) indicates low battery. For a single
+3.7 V nominal Li-ion or LiPo cell, wire the divider as follows:
+
+```text
+BAT+ ── 200 kΩ ──┬── 200 kΩ ── GND
+                 └── D1 / A1 / GPIO 1
+```
+
+A 100 nF ceramic capacitor from D1 to GND helps stabilize the high-impedance
+divider during sampling. A fully charged 4.2 V cell gives about 2.1 V at D1.
+Every ten seconds while awake, the firmware averages 16 calibrated ADC readings
+and doubles the result. That gives 6 voltage checks (96 individual ADC readings)
+per minute, with sampling paused in deep sleep. The red LED turns on at or below 3.70 V and turns off
+at or above 3.85 V. Between those thresholds it retains its previous state.
+The warning targets roughly 20% remaining. The actual percentage depends on
+the cell and the current drawn while measuring.
+See the [XIAO ESP32-C6 pin map and battery guide](https://wiki.seeedstudio.com/xiao_esp32c6_getting_started/#reading-battery-voltage).
 
 ## Shared chest-origin position experiment
 

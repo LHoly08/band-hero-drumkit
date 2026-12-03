@@ -31,6 +31,10 @@ constexpr ::gpio_num_t GREEN_LED_PIN = ::GPIO_NUM_20;
 constexpr ::gpio_num_t RED_LED_PIN = ::GPIO_NUM_19;
 constexpr ::gpio_num_t SENSOR_RESET_PIN = ::GPIO_NUM_21;
 
+inline ::esp_err_t set_led(::gpio_num_t pin, bool on) noexcept {
+  return ::gpio_set_level(pin, on ? 0 : 1);
+}
+
 constexpr std::uint32_t BUTTON_POLL_MS = 10;
 
 inline void wait_for_button_release() noexcept {
