@@ -36,6 +36,7 @@ public:
         if (!voice.pcm) {
           continue;
         }
+        contract_assert(voice.position < voice.samples);
         mixed += std::bit_cast<std::int16_t>(voice.pcm[voice.position++]);
         if (voice.position >= voice.samples) {
           voice.pcm = nullptr;

@@ -54,8 +54,8 @@ public:
       return false;
     }
 
-    // Subtract the squared height along the pad normal to get the squared distance
-    // within the pad plane.
+    // Subtract the squared height along the pad normal to get the squared
+    // distance within the pad plane.
     const float radialSquared = d.dot(d) - h * h;
     if (savedRadialSquared) {
       *savedRadialSquared = radialSquared;
@@ -117,6 +117,7 @@ template <PadType Type, bool hasAlternate>
 void Pad<Type, hasAlternate>::play(
     bh::AudioPlayer &audio, float radialSquared,
     [[maybe_unused]] float speed) const noexcept {
+
   if constexpr (hasAlternate && Type == PadType::Drum) {
     if (radialSquared > m_alternate.m_alternateRadiusSquared) {
       audio.play(m_alternate.m_alternateAudio);
@@ -158,8 +159,8 @@ public:
   }
 
   inline bool pressed() const noexcept {
-    // Consume the latched edge once. Multiple edges before this poll count as one
-    // press.
+    // Consume the latched edge once. Multiple edges before this poll count as
+    // one press.
     return m_pressed.exchange(false, std::memory_order_relaxed);
   }
 

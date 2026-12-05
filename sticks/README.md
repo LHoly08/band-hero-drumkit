@@ -3,7 +3,7 @@
 ESP-IDF firmware for a Seeed Studio XIAO ESP32-C6, using the
 `rinku404/bno085` component (pinned to 1.2.0) and ESP-NOW.
 Requires CMake 3.31 or newer, ESP-IDF 6.0 or newer, and a compiler
-supporting C++26.
+supporting C++26 contracts and reflection.
 The project adds the upstream component's missing I2C/GPIO driver dependencies
 for ESP-IDF 6 without editing downloaded component files.
 
@@ -30,12 +30,18 @@ would require a different driver or an adaptation of this one.
 
 ## Build and flash
 
-Activate your ESP-IDF environment first, then run:
+From `sticks/` in an activated ESP-IDF shell, build with the **drum base’s**
+station MAC as the receiver. Replace the example MAC and serial port with
+those for your kit.
 
 ```sh
-idf.py build
+idf.py -DMAC=001122334455 build
 idf.py -p /dev/ttyACM0 flash monitor
 ```
+
+Contracts use `enforce` by default. To compile out the checks and handler, run
+`idf.py -DBH_CONTRACT_SEMANTIC=ignore build`. CMake remembers the setting for
+each build directory. Use `-DBH_CONTRACT_SEMANTIC=enforce` to restore checks.
 
 The project uses the `esp32c6` target, 4 MB flash, and the USB Serial/JTAG
 console. Normal builds use the standard `build` directory; no target argument

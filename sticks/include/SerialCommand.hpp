@@ -2,8 +2,8 @@
 
 #include <cmath>
 #include <cstddef>
-#include <cstdlib>
 #include <cstdint>
+#include <cstdlib>
 
 #include "SerialMAC.hpp"
 
@@ -20,11 +20,11 @@ struct SerialCommand {
 // Preserve partial input across reads and discard malformed/oversized lines.
 class SerialCommandReader {
 public:
-  SerialCommand push(char ch) noexcept {
+  SerialCommand push(char ch) noexcept pre(m_size < sizeof(m_line)) {
     if (ch == '\r' || ch == '\n') {
       m_line[m_size] = '\0';
-      const auto command = m_discard ? SerialCommand{SerialCommand::Kind::Invalid}
-                                    : parse();
+      const auto command =
+          m_discard ? SerialCommand{SerialCommand::Kind::Invalid} : parse();
       m_size = 0;
       m_discard = false;
       return command;

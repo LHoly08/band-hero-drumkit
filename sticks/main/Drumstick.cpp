@@ -15,7 +15,6 @@
 #include "SerialCommand.hpp"
 #include "Utils.hpp"
 #include "bno085.h"
-#include "esp_adc/adc_cali_scheme.h"
 #include "esp_attr.h"
 #include "esp_err.h"
 #include "esp_event.h"
@@ -28,6 +27,8 @@
 #include "nvs.h"
 
 #include "driver/gpio.h"
+
+#include "esp_adc/adc_cali_scheme.h"
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
@@ -155,7 +156,8 @@ bh::Drumstick::Drumstick() noexcept {
 
   const auto battery_status = start_battery_monitor();
   if (battery_status != ESP_OK) {
-    ESP_LOGW("sticks", "Battery indicator unavailable: %s", ::esp_err_to_name(battery_status));
+    ESP_LOGW("sticks", "Battery indicator unavailable: %s",
+             ::esp_err_to_name(battery_status));
   }
 
   ESP_ERROR_CHECK(::esp_event_loop_create_default());
@@ -293,6 +295,7 @@ bh::Drumstick::Drumstick() noexcept {
 }
 
 void bh::Drumstick::serial_input_task(void *context) noexcept {
+
   auto *stick = static_cast<bh::Drumstick *>(context);
   bh::SerialCommandReader reader;
   const auto poll_ticks = std::max<::TickType_t>(1, pdMS_TO_TICKS(10));
@@ -589,7 +592,8 @@ void bh::Drumstick::request_calibration() noexcept {
   ::adc_oneshot_chan_cfg_t channel{};
   channel.atten = BATTERY_ATTEN;
   channel.bitwidth = ::ADC_BITWIDTH_DEFAULT;
-  status = ::adc_oneshot_config_channel(m_battery_adc, BATTERY_CHANNEL, &channel);
+  status =
+      ::adc_oneshot_config_channel(m_battery_adc, BATTERY_CHANNEL, &channel);
   if (status != ESP_OK) {
     return status;
   }
@@ -599,7 +603,8 @@ void bh::Drumstick::request_calibration() noexcept {
   calibration.chan = BATTERY_CHANNEL;
   calibration.atten = channel.atten;
   calibration.bitwidth = channel.bitwidth;
-  return ::adc_cali_create_scheme_curve_fitting(&calibration, &m_battery_calibration);
+  return ::adc_cali_create_scheme_curve_fitting(&calibration,
+                                                &m_battery_calibration);
 }
 
 ::esp_err_t bh::Drumstick::read_battery_mv(int &battery_mv) noexcept {
@@ -679,7 +684,8 @@ void bh::Drumstick::loop() noexcept {
         ESP_ERROR_CHECK(bh::set_led(bh::RED_LED_PIN, battery_low));
         ESP_LOGD("sticks", "Battery: %d mV", battery_mv);
       } else {
-        ESP_LOGW("sticks", "Battery read failed: %s", ::esp_err_to_name(status));
+        ESP_LOGW("sticks", "Battery read failed: %s",
+                 ::esp_err_to_name(status));
       }
     }
 #if BH_DEBUG

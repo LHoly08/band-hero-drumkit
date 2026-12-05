@@ -9,12 +9,16 @@ The configuration-mode HTTP server runs on core 1 on dual-core builds.
 ## Build and flash
 
 From `base/` in an activated ESP-IDF 6 environment, use CMake 3.31 or newer
-and a C++26 toolchain supporting `<meta>` and `-freflection`:
+and a C++26 toolchain supporting contracts and reflection:
 
 ```sh
 idf.py -DMAC=001122334455 build
 idf.py -p /dev/ttyACM0 flash monitor
 ```
+
+Contracts use `enforce` by default. To compile out the checks and handler, run
+`idf.py -DBH_CONTRACT_SEMANTIC=ignore build`. CMake remembers the setting for
+each build directory. Use `-DBH_CONTRACT_SEMANTIC=enforce` to restore checks.
 
 For a classic ESP32 with a 4 MB flash chip and OLED disabled, build and flash
 from the same activated environment:
@@ -49,6 +53,13 @@ channel for communicating devices.
 Initial configuration downloads pinned u8g2 and Lua sources into the build
 directory, plus the managed cJSON and audio codec/effects dependencies. Keep
 `main/idf_component.yml` and `dependencies.lock` with the project.
+
+## Select a playing mode
+
+Save the kit in the web editor before starting play. In configuration mode,
+press and release the mode button to cycle through freestyle, serial, and hub
+modes. To start the displayed mode, hold the button for at least two seconds
+and release it. With OLED disabled, the console shows the selection.
 
 ## Audio playback
 
@@ -163,15 +174,19 @@ X, Y, Z, speed. Positions are chest-relative meters (X right, Y forward, Z up),
 matching `SticksTestAudio`'s `HitXYZ!` input. Speed is the detector's peak scaled
 angular value from its `Hit!` record; it is not meters per second.
 
-The receiver checks that every incoming hit is a complete 16-byte packet. Freestyle queues the full `bh::Packet`;
-serial/hub modes queue just its `bh::Vec3` coordinates. All modes use XYZ for pad
-matching. Serial/hub output to the game remains the
-existing note bitmask. Hit speed still does not change base playback volume.
-Flash the matching stick firmware as well: legacy angle packets have the same
-byte length and cannot be distinguished from XYZ packets by this format.
+The receiver checks the 16-byte packet length before queuing a hit. Freestyle
+queues the full `bh::Packet`. Serial and hub modes queue the XYZ coordinates.
+All three use XYZ to match pads. Flash matching stick and base firmware
+because legacy angle packets have the same size as XYZ packets.
 
-In serial/hub modes, pedal bits come first and stick-pad bits follow in their
-configured order. Output is a four-byte note value sent only when it changes.
-The current implementation evaluates these outputs only when a stick packet
-arrives and ORs new hits into the previous value without clearing old bits;
-repeated-hit and release handling remains unfinished.
+In serial and hub modes, each pass samples the latched pedal presses, drains
+queued stick hits, and sends a four-byte mask if it differs from the previous
+pass. A pedal can trigger on its own. Several strikes on one pad during the
+same pass produce one bit. An empty pass after a hit sends zero.
+
+Pedals occupy the low bits starting at bit 0. Stick pads follow in kit order.
+The desktop interprets bits 0–1 as the player ID and shifts the packet right
+by two. For example, the base’s first input produces `0x00000001`, which
+the game decodes as player ID 1 with no pads pressed. Hub forwarding also
+uses these two bits for the player ID. This layout affects both game output
+modes. Freestyle playback uses pad coordinates directly.

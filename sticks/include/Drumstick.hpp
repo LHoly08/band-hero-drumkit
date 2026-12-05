@@ -52,7 +52,7 @@ private:
   ::TaskHandle_t m_serial_task{};
   ::SemaphoreHandle_t m_serial_stopped{};
 
-  static void serial_input_task(void *context) noexcept;
+  static void serial_input_task(void *context) noexcept pre(context != nullptr);
   void update_peer(const bh::SerialMAC::Address &address) noexcept;
 
   ::esp_err_t start_battery_monitor() noexcept;

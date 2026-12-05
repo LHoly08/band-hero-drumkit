@@ -37,3 +37,4 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE
 
 target_compile_features(${COMPONENT_LIB} PRIVATE cxx_std_26)
 
+include("${CMAKE_CURRENT_LIST_DIR}/../../shared/Contracts.cmake")

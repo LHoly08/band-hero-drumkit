@@ -31,9 +31,7 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE BH_ESP32_CAM_SD=$<BOOL:${ESP
 
 target_compile_features(${COMPONENT_LIB} PUBLIC cxx_std_26)
 
-target_compile_options(${COMPONENT_LIB} PRIVATE
-    $<$<COMPILE_LANGUAGE:CXX>:-freflection>
-)
+include("${CMAKE_CURRENT_LIST_DIR}/../../shared/Contracts.cmake")
 
 set(web_dir "${CMAKE_CURRENT_SOURCE_DIR}/web")
 find_program(web_tsc NAMES tsc

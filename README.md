@@ -5,9 +5,11 @@ Two independent ESP-IDF projects make up the drumkit:
 - [`sticks/`](sticks/README.md): ESP32-C6 firmware for BNO085-equipped sticks.
   It estimates chest-relative tip positions and sends XYZ/speed hit packets
   over ESP-NOW. Debug builds also emit serial hit records.
-- [`base/`](base/README.md): ESP32-S3 receiver, Lua pad configuration, and I2S
-  audio playback. The Config UI and SD mounting/startup flow remain unfinished;
-  the base does not yet enter a playing mode from boot.
+- [`base/`](base/README.md): ESP32-S3 or classic ESP32 receiver. At startup it loads the SD
+  card kit and opens configuration mode. Use the web editor to assign pads,
+  then select freestyle I2S playback, serial output, or ESP-NOW hub output
+  with the mode button. See the [base packet format](base/README.md#wireless-stick-input)
+  for the player-ID conflict and how strikes are grouped before transmission.
 - `shared/HitPacket.hpp`: the common 16-byte wire format. Flash matching base
   and stick firmware; legacy angle packets have the same size but different
   semantics.
@@ -15,7 +17,7 @@ Two independent ESP-IDF projects make up the drumkit:
 ## Build
 
 Use an activated ESP-IDF 6 environment, CMake 3.31 or newer, and a C++26-capable
-toolchain. The base also requires the compiler's reflection support. Each
+toolchain with GCC contracts and reflection support for both firmwares. Each
 project has its own configuration and build directory; there is no combined
 root build.
 
@@ -26,8 +28,8 @@ cd sticks
 idf.py -DMAC=001122334455 build
 ```
 
-In a separate shell at the repository root, build the base. It explicitly
-targets ESP32-S3 (including PSRAM and core-1 audio):
+In a separate shell at the repository root, build the base. The default
+target is ESP32-S3 with PSRAM and core-1 audio:
 
 ```sh
 cd base
@@ -43,8 +45,9 @@ are listed in [sticks/TESTING.md](sticks/TESTING.md).
 For sticks, `MAC` identifies the receiving drum base. For the base, `MAC`
 identifies the downstream game hub when using hub mode; configure it with
 `idf.py -DMAC=001122334455 build` from `base/`. Both default to an all-zero
-placeholder. The stick can save a new receiver over serial; the base currently
-uses only its build-time hub address.
+placeholder. On the stick, send `M` followed by a space and the base’s
+12-digit station MAC over serial to save the receiver. On the base, set
+**Hub MAC address** in the web editor and save the kit to override the build default.
 
 ## C++ namespace convention
 

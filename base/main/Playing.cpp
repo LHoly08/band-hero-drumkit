@@ -1,8 +1,8 @@
-#include "Playing.hpp"
-
 #include <algorithm>
 #include <array>
 #include <type_traits>
+
+#include "Playing.hpp"
 
 namespace bh {
 
@@ -10,14 +10,12 @@ void setup(void *context, bh::State state, const KitConfig &kit, bool *error,
            const char *&errorString) {
   *error = false;
   errorString = nullptr;
+
   auto fail = [&](const char *message) {
     *error = true;
     errorString = message;
   };
-  if (!context) {
-    fail("Invalid setup context");
-    return;
-  }
+
   std::variant<Play<bh::State::PlayingFreestyle> *,
                Play<bh::State::PlayingHub> *, Play<bh::State::PlayingSerial> *>
       play;
@@ -61,8 +59,8 @@ void setup(void *context, bh::State state, const KitConfig &kit, bool *error,
         if constexpr (std::is_same_v<std::remove_pointer_t<decltype(selected)>,
                                      Play<bh::State::PlayingHub>>) {
           ::esp_now_peer_info_t peer{};
-          std::copy(kit.macAddress.begin(),
-                    kit.macAddress.end(), peer.peer_addr);
+          std::copy(kit.macAddress.begin(), kit.macAddress.end(),
+                    peer.peer_addr);
           peer.ifidx = ::WIFI_IF_STA;
           if (::esp_now_add_peer(&peer) != ESP_OK) {
             fail("Cannot register hub peer; check MAC configuration");
@@ -74,8 +72,8 @@ void setup(void *context, bh::State state, const KitConfig &kit, bool *error,
     return;
   }
 
-  // Keep Lua order within each group. Overlapping stick pads use the first match,
-  // and pedal order sets their bit positions.
+  // Keep Lua order within each group. Overlapping stick pads use the first
+  // match, and pedal order sets their bit positions.
   for (const auto &pad : kit.pads) {
     bh::mp3File audio;
     if (state == bh::State::PlayingFreestyle) {
@@ -87,8 +85,8 @@ void setup(void *context, bh::State state, const KitConfig &kit, bool *error,
     }
     if (pad.type == bh::PadType::Pedal) {
 #if CONFIG_IDF_TARGET_ESP32
-      static constexpr std::array pins{::GPIO_NUM_25, ::GPIO_NUM_26, ::GPIO_NUM_27,
-                                       ::GPIO_NUM_32};
+      static constexpr std::array pins{::GPIO_NUM_25, ::GPIO_NUM_26,
+                                       ::GPIO_NUM_27, ::GPIO_NUM_32};
 #else
       static constexpr std::array pins{::GPIO_NUM_1, ::GPIO_NUM_2, ::GPIO_NUM_3,
                                        ::GPIO_NUM_4};

@@ -45,14 +45,15 @@ template <> struct RequiredPacketType<bh::State::PlayingFreestyle> {
 // Keep setup shared between playing modes.
 [[gnu::noinline]]
 void setup(void *context, bh::State state, const KitConfig &kit, bool *error,
-           const char *&errorString);
+           const char *&errorString) pre(context != nullptr);
 
 template <bh::State S>
   requires Playing<S>
 class Play {
 public:
-  Play(AtomicState &state, const KitConfig &kit,
-       bool *error, const char *&errorString) noexcept;
+  Play(AtomicState &state, const KitConfig &kit, bool *error,
+       const char *&errorString) noexcept pre(error != nullptr)
+      pre(instance == nullptr);
   ~Play() noexcept;
 
   void loop() noexcept;
@@ -86,10 +87,9 @@ Play<S> *Play<S>::instance = nullptr;
 
 template <bh::State S>
   requires Playing<S>
-Play<S>::Play(AtomicState &state, const KitConfig &kit,
-              bool *error, const char *&errorString) noexcept
+Play<S>::Play(AtomicState &state, const KitConfig &kit, bool *error,
+              const char *&errorString) noexcept
     : m_state(state), m_kit(kit) {
-  assert(error != nullptr);
 
   if constexpr (S == bh::State::PlayingFreestyle) {
     const auto result = m_audio.start();
@@ -131,8 +131,8 @@ void Play<S>::ReceivedCallback(const ::esp_now_recv_info_t *esp_now_info,
     return;
   }
 
-  // Every stick sends XYZ followed by speed. Hub and serial modes queue only the
-  // XYZ prefix.
+  // Every stick sends XYZ followed by speed. Hub and serial modes queue only
+  // the XYZ prefix.
   Packet_t packet;
   std::memcpy(&packet, data, sizeof(packet));
 
@@ -143,6 +143,8 @@ template <bh::State S>
   requires Playing<S>
 void Play<S>::loop() noexcept {
 
+  [[maybe_unused]] const std::uint8_t pedalsSize = m_pedals.size();
+
   while (m_state.load(std::memory_order_relaxed) == S) {
 
     if constexpr (S == bh::State::PlayingFreestyle) {
@@ -150,21 +152,22 @@ void Play<S>::loop() noexcept {
         pedal.play(m_audio);
       }
     }
+    [[maybe_unused]] std::uint32_t val{};
 
-    if (Packet_t packet{}; m_queue.pop(&packet)) [[likely]] {
+    if constexpr (S != bh::State::PlayingFreestyle) {
+      for (const auto &[i, pedal] :
+           std::as_const(m_pedals) | std::ranges::views::enumerate) {
+        val |= ((1u << i) * pedal.pressed());
+      }
+    }
+
+    Packet_t packet{};
+    while (m_queue.pop(&packet)) {
 
       if constexpr (S != bh::State::PlayingFreestyle) {
 
-        // The wire format assigns the low bits to pedals, followed by one bit per
-        // stick pad.
-        const std::uint8_t pedalsSize = m_pedals.size();
-
-        std::uint32_t val = m_note;
-
-        for (const auto &[i, pedal] :
-             std::as_const(m_pedals) | std::ranges::views::enumerate) {
-          val |= ((1u << i) * pedal.pressed());
-        }
+        // The wire format assigns the low bits to pedals, followed by one bit
+        // per stick pad.
 
         for (const auto &[i, pad] :
              std::as_const(m_sticks) | std::ranges::views::enumerate) {
@@ -173,44 +176,45 @@ void Play<S>::loop() noexcept {
                 return pad.inside(packet, m_kit.tolerance, nullptr);
               },
               pad);
+
           if (isInside) {
             val |= (1u << (i + pedalsSize));
             break;
           }
         }
 
-        if (val != m_note) {
-          if constexpr (S == bh::State::PlayingSerial) {
-
-            std::fwrite(&val, 1, sizeof(val), stdout);
-            std::fflush(stdout);
-
-          } else if constexpr (S == bh::State::PlayingHub) {
-
-            (void)::esp_now_send(m_kit.macAddress.data(),
-                                 reinterpret_cast<const std::uint8_t *>(&val),
-                                 sizeof(val));
-          }
-          m_note = val;
-        }
       } else { // ----- Play Freestyle -----
 
         for (const auto &pad : m_sticks) {
-          const bool isInside = std::visit(
-              [this, &packet](const auto &pad) -> bool {
+          std::visit(
+              [this, &packet](const auto &pad) -> void {
                 float radialSquared{};
-                const bool hit = pad.inside(packet.coords, m_kit.tolerance, &radialSquared);
+                const bool hit =
+                    pad.inside(packet.coords, m_kit.tolerance, &radialSquared);
 
                 if (hit) {
                   pad.play(m_audio, radialSquared, packet.speed);
                 }
-                return hit;
               },
               pad);
-          if (isInside) {
-            break;
-          }
         }
+      }
+    }
+    if constexpr (S != bh::State::PlayingFreestyle) {
+      if (val != m_note) {
+
+        if constexpr (S == bh::State::PlayingHub) {
+
+          (void)::esp_now_send(m_kit.macAddress.data(),
+                               reinterpret_cast<const std::uint8_t *>(&val),
+                               sizeof(val));
+
+        } else if constexpr (S == bh::State::PlayingSerial) {
+          (void)std::fwrite(&val, 1, sizeof(val), stdout);
+          (void)std::fflush(stdout);
+        }
+
+        m_note = val;
       }
     }
   }
