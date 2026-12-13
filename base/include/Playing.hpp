@@ -221,6 +221,9 @@ void Play<S>::loop() noexcept {
     if constexpr (S != bh::State::PlayingFreestyle) {
       if (m_note != val) {
 
+        m_note = val;
+        val <<= 2;
+
         if constexpr (S == bh::State::PlayingHub) {
 
           (void)::esp_now_send(m_kit.macAddress.data(),
@@ -228,11 +231,10 @@ void Play<S>::loop() noexcept {
                                sizeof(val));
 
         } else if constexpr (S == bh::State::PlayingSerial) {
+
           (void)std::fwrite(&val, 1, sizeof(val), stdout);
           (void)std::fflush(stdout);
         }
-
-        m_note = val;
       }
     }
   }
