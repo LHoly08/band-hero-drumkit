@@ -40,6 +40,24 @@ template <> struct RequiredPacketType<bh::State::PlayingFreestyle> {
   using Packet_t = bh::Packet;
 };
 
+template <bh::State S>
+  requires Playing<S>
+class Note final {
+public:
+    [[gnu::always_inline]] inline constexpr void operator=(std::uint32_t n) noexcept {
+        note = n;
+    }
+    [[gnu::always_inline]] inline constexpr bool operator!=(std::uint32_t n) noexcept {
+        return note != n;
+    }
+
+private:
+std::uint32_t note{};
+};
+
+template <> class Note<bh::State::PlayingFreestyle> final {
+};
+
 } // namespace detail
 
 // Keep setup shared between playing modes.
@@ -69,7 +87,7 @@ private:
 
   AtomicState &m_state;
   const KitConfig &m_kit;
-  std::uint32_t m_note{};
+  Note<S> m_note{};
 
   using Packet_t = detail::RequiredPacketType<S>::Packet_t;
   bh::Queue<Packet_t, 5> m_queue;
@@ -155,7 +173,7 @@ void Play<S>::loop() noexcept {
     [[maybe_unused]] std::uint32_t val{};
 
     if constexpr (S != bh::State::PlayingFreestyle) {
-      for (const auto &[i, pedal] :
+      for (auto &&[i, pedal] :
            std::as_const(m_pedals) | std::ranges::views::enumerate) {
         val |= ((1u << i) * pedal.pressed());
       }
@@ -169,7 +187,7 @@ void Play<S>::loop() noexcept {
         // The wire format assigns the low bits to pedals, followed by one bit
         // per stick pad.
 
-        for (const auto &[i, pad] :
+        for (auto &&[i, pad] :
              std::as_const(m_sticks) | std::ranges::views::enumerate) {
           const bool isInside = std::visit(
               [this, &packet](const auto &pad) -> bool {
@@ -201,7 +219,7 @@ void Play<S>::loop() noexcept {
       }
     }
     if constexpr (S != bh::State::PlayingFreestyle) {
-      if (val != m_note) {
+      if (m_note != val) {
 
         if constexpr (S == bh::State::PlayingHub) {
 
