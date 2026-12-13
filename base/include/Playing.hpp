@@ -42,21 +42,22 @@ template <> struct RequiredPacketType<bh::State::PlayingFreestyle> {
 
 template <bh::State S>
   requires Playing<S>
-class Note final {
+class RequiredNote final {
 public:
-    [[gnu::always_inline]] inline constexpr void operator=(std::uint32_t n) noexcept {
-        note = n;
-    }
-    [[gnu::always_inline]] inline constexpr bool operator!=(std::uint32_t n) noexcept {
-        return note != n;
-    }
+  [[gnu::always_inline]] inline constexpr void
+  operator=(std::uint32_t n) noexcept {
+    note = n;
+  }
+  [[gnu::always_inline]] inline constexpr bool
+  operator!=(std::uint32_t n) noexcept {
+    return note != n;
+  }
 
 private:
-std::uint32_t note{};
+  std::uint32_t note{};
 };
 
-template <> class Note<bh::State::PlayingFreestyle> final {
-};
+template <> class RequiredNote<bh::State::PlayingFreestyle> final {};
 
 } // namespace detail
 
@@ -87,7 +88,9 @@ private:
 
   AtomicState &m_state;
   const KitConfig &m_kit;
-  Note<S> m_note{};
+  using Note_t = detail::RequiredNote<S>;
+
+  Note_t m_note{};
 
   using Packet_t = detail::RequiredPacketType<S>::Packet_t;
   bh::Queue<Packet_t, 5> m_queue;
