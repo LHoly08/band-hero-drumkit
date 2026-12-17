@@ -20,7 +20,8 @@ That simulation does not establish that the actual mounted sensor is reversed.
 
 Status: needs hardware verification; no axis-selection change in this fix.
 
-The detector selects gyro Y or Z using `m_rotation.roll - m_offset.roll`.
+Each orientation update caches the gyro direction using the current roll
+minus the calibration roll. The detector uses that direction to select Y or Z.
 Calibration changes this relative roll, but does not rotate the sensor-frame
 gyro measurements. Calibrating at 90 degrees of physical roll therefore selects
 the same axis as calibrating at zero, even though the components of a vertical

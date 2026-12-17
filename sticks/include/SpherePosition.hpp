@@ -21,9 +21,9 @@ struct Quaternion {
 struct SphereConfig {
   // Model parameters, in meters. Both sticks use the same chest origin.
   float radius{static_cast<float>(BH_RADIUS)};
-  Vector3 center{};
+  static constexpr Vector3 center{};
   // Sensor-local axis pointing toward the tip. Change for your actual mounting.
-  Vector3 tip_axis{1.0f, 0.0f, 0.0f};
+  static constexpr Vector3 tip_axis{1.0f, 0.0f, 0.0f};
 };
 
 // An orientation-based estimate, not measured translation. Playing axes:
@@ -37,7 +37,8 @@ public:
   bool calibrated() const noexcept { return m_calibrated; }
   Vector3 position() const noexcept { return m_position; }
 
-  // Takes effect on the next update(); calibration policy belongs to the caller.
+  // Takes effect on the next update(); calibration policy belongs to the
+  // caller.
   bool set_radius(float meters) noexcept {
     if (!std::isfinite(meters) || meters <= 0.0f) {
       return false;
@@ -51,8 +52,9 @@ public:
   // forward and are rejected; the caller can keep its reset request pending.
   bool update(Quaternion q, bool recenter = false) noexcept {
     const float norm2 = q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z;
-    const auto axis = m_config.tip_axis;
-    const float axis2 = axis.x * axis.x + axis.y * axis.y + axis.z * axis.z;
+    constexpr auto axis = m_config.tip_axis;
+    constexpr float axis2 = axis.x * axis.x + axis.y * axis.y + axis.z * axis.z;
+
     if (!std::isfinite(norm2) || norm2 < 1e-12f || !std::isfinite(axis2) ||
         axis2 < 1e-12f || !std::isfinite(m_config.radius) ||
         m_config.radius <= 0.0f || !std::isfinite(m_config.center.x) ||
@@ -65,9 +67,9 @@ public:
     q.x *= inverse_norm;
     q.y *= inverse_norm;
     q.z *= inverse_norm;
-    const float inverse_axis = 1.0f / std::sqrt(axis2);
-    const Vector3 v{axis.x * inverse_axis, axis.y * inverse_axis,
-                    axis.z * inverse_axis};
+    constexpr float inverse_axis = 1.0f / std::sqrt(axis2);
+    constexpr Vector3 v{axis.x * inverse_axis, axis.y * inverse_axis,
+                        axis.z * inverse_axis};
     // Rotate v by q: v + w * (2 * q.xyz cross v)
     //                  + q.xyz cross (2 * q.xyz cross v).
     const Vector3 t{2.0f * (q.y * v.z - q.z * v.y),

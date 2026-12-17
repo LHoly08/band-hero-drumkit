@@ -116,34 +116,10 @@ void IRAM_ATTR wake_loop_from_gpio(void *context) noexcept {
   }
 }
 
-enum class Condition : std::uint8_t {
-  has_orientation = 0,
-  hit_armed,
-  reset_pending,
-};
-
-template <bool flag, Condition... Conditions>
-inline static constexpr void set_condition(std::uint8_t &conditions) {
-  // Create bit mask with 1 on every condition that will be changed
-  constexpr auto bitMask =
-      (0u | ... | (1u << static_cast<std::uint8_t>(Conditions)));
-
-  if constexpr (flag) {
-    conditions |= bitMask;
-  } else {
-    conditions &= static_cast<std::uint8_t>(~bitMask);
-  }
-}
-
-template <Condition C>
-inline static constexpr bool get_condition(std::uint8_t conditions) {
-  return conditions & (1u << static_cast<std::uint8_t>(C));
-}
-
 } // namespace
 
 bh::Drumstick::Drumstick() noexcept {
-  ESP_ERROR_CHECK(bh::set_led(bh::RED_LED_PIN, false));
+  ESP_ERROR_CHECK(bh::set_led<bh::RED_LED_PIN>(false));
   for (const auto pin :
        {bh::GREEN_LED_PIN, bh::RED_LED_PIN, bh::SENSOR_RESET_PIN}) {
     ESP_ERROR_CHECK(::gpio_hold_dis(pin));
@@ -152,7 +128,7 @@ bh::Drumstick::Drumstick() noexcept {
   leds.pin_bit_mask = (1ULL << bh::GREEN_LED_PIN) | (1ULL << bh::RED_LED_PIN);
   leds.mode = ::GPIO_MODE_OUTPUT;
   ESP_ERROR_CHECK(::gpio_config(&leds));
-  ESP_ERROR_CHECK(bh::set_led(bh::GREEN_LED_PIN, true));
+  ESP_ERROR_CHECK(bh::set_led<bh::GREEN_LED_PIN>(true));
 
   const auto battery_status = start_battery_monitor();
   if (battery_status != ESP_OK) {
@@ -372,9 +348,9 @@ void bh::Drumstick::update_peer(
 }
 
 ::esp_err_t bh::Drumstick::start_sensor() noexcept {
-  ESP_ERROR_CHECK(bh::set_led(bh::GREEN_LED_PIN, true));
-  set_condition<false, Condition::has_orientation, Condition::hit_armed>(
-      m_condition);
+  ESP_ERROR_CHECK(bh::set_led<bh::GREEN_LED_PIN>(true));
+  m_has_orientation = false;
+  m_hit_armed = false;
   m_top_hit_speed = 0.0f;
   m_tracking.invalidate();
   ESP_LOGI("sticks", "Point level and forward, then press/release reset to "
@@ -420,7 +396,7 @@ bh::Drumstick::~Drumstick() noexcept {
   if (m_battery_adc) {
     (void)::adc_oneshot_del_unit(m_battery_adc);
   }
-  (void)bh::set_led(bh::GREEN_LED_PIN, false);
+  (void)bh::set_led<bh::GREEN_LED_PIN>(false);
   ::gpio_isr_handler_remove(::GPIO_NUM_2);
   ::bno085_deinit(m_sensor);
   (void)::i2c_master_bus_rm_device(m_device);
@@ -463,25 +439,35 @@ void bh::Drumstick::update_position(
     const ::bno085_sensor_value_t &value) noexcept {
 
   const auto &q = value.data.quaternion;
-  const bool reset = get_condition<Condition::reset_pending>(m_condition);
+  const bool reset = m_reset_pending;
 
   if (!m_tracking.update({q.real, q.i, q.j, q.k}, reset)) {
-    set_condition<false, Condition::has_orientation, Condition::hit_armed>(
-        m_condition);
+    m_has_orientation = false;
+    m_hit_armed = false;
     m_top_hit_speed = 0.0f;
     return;
   }
 
+#if BH_DEBUG
   bh::Coordinates moved;
   ::bno085_quaternion_to_euler(q.i, q.j, q.k, q.real, &moved.roll, &moved.pitch,
                                &moved.yaw);
+#else
+  float roll;
+  ::bno085_quaternion_to_euler(q.i, q.j, q.k, q.real, &roll, nullptr, nullptr);
+#endif
 
   // Keep the request pending until an orientation report actually arrives.
   if (reset) {
+#if BH_DEBUG
     m_offset = moved;
+#else
+    m_roll_offset = roll;
+#endif
+
     m_top_hit_speed = 0.0f;
-    set_condition<false, Condition::reset_pending>(m_condition);
-    ESP_ERROR_CHECK(bh::set_led(bh::GREEN_LED_PIN, false));
+    m_reset_pending = false;
+    ESP_ERROR_CHECK(bh::set_led<bh::GREEN_LED_PIN>(false));
     const auto p = m_tracking.position();
     ESP_LOGI("sticks",
              "XYZ calibrated: X=%.3f Y=%.3f Z=%.3f m "
@@ -490,29 +476,32 @@ void bh::Drumstick::update_position(
   }
 
   // Sensor callbacks run synchronously on the loop task via bno085_service().
-  m_rotation = moved;
+#if BH_DEBUG
+  m_relative_rotation = moved - m_offset;
+  const float relative_roll = m_relative_rotation.roll;
+#else
+  const float relative_roll = roll - m_roll_offset;
+#endif
+  m_direction = bh::closest_direction(relative_roll);
   m_orientation_us = static_cast<std::uint32_t>(::esp_timer_get_time());
   m_orientation_report_us = value.timestamp_us;
-  set_condition<true, Condition::has_orientation>(m_condition);
+  m_has_orientation = true;
 }
 
 void bh::Drumstick::detect_hit(const ::bno085_sensor_value_t &value) noexcept {
   const auto now_us = static_cast<std::uint32_t>(::esp_timer_get_time());
 
-  if (get_condition<Condition::reset_pending>(m_condition) ||
-      !get_condition<Condition::has_orientation>(m_condition) ||
+  if (m_reset_pending || !m_has_orientation ||
       !bh::orientationFresh(now_us, m_orientation_us, value.timestamp_us,
                             m_orientation_report_us)) [[unlikely]] {
-    set_condition<false, Condition::hit_armed>(m_condition);
+    m_hit_armed = false;
     m_top_hit_speed = 0.0f;
     return;
   }
   const auto &g = value.data.gyroscope_calibrated;
   float speed = HIT_SPEED_SCALE;
 
-  const bh::Coordinates relative_rotation = m_rotation - m_offset;
-
-  switch (bh::closest_direction(relative_rotation.roll)) {
+  switch (m_direction) {
   case bh::Direction::PositiveReal: {
     speed *= g.y;
     break;
@@ -532,22 +521,21 @@ void bh::Drumstick::detect_hit(const ::bno085_sensor_value_t &value) noexcept {
   }
 
   if (!std::isfinite(speed)) {
-    set_condition<false, Condition::hit_armed>(m_condition);
+    m_hit_armed = false;
     m_top_hit_speed = 0.0f;
     return;
   }
 
   if (speed <= -HIT_THRESHOLD_ANGULAR) [[likely]] {
-    set_condition<true, Condition::hit_armed>(m_condition);
+    m_hit_armed = true;
     m_top_hit_speed = (-speed > m_top_hit_speed) ? -speed : m_top_hit_speed;
     return;
   }
 
-  if (!(speed >= -HIT_RELEASE_THRESHOLD_ANGULAR &&
-        get_condition<Condition::hit_armed>(m_condition))) {
+  if (!(speed >= -HIT_RELEASE_THRESHOLD_ANGULAR && m_hit_armed)) {
     return;
   }
-  set_condition<false, Condition::hit_armed>(m_condition);
+  m_hit_armed = false;
 
   const auto position = m_tracking.position();
   const bh::Packet packet{.coords = {position.x, position.y, position.z},
@@ -557,8 +545,8 @@ void bh::Drumstick::detect_hit(const ::bno085_sensor_value_t &value) noexcept {
 #if BH_DEBUG
   std::printf("Hit! Roll: %.3f  Pitch: %.3f  Yaw: %.3f (rad), Speed: %.3f\n"
               "HitXYZ! X: %.3f  Y: %.3f  Z: %.3f (m)\n",
-              relative_rotation.roll, relative_rotation.pitch,
-              relative_rotation.yaw, packet.speed, packet.coords.x,
+              m_relative_rotation.roll, m_relative_rotation.pitch,
+              m_relative_rotation.yaw, packet.speed, packet.coords.x,
               packet.coords.y, packet.coords.z);
 #endif
 
@@ -573,12 +561,12 @@ void bh::Drumstick::detect_hit(const ::bno085_sensor_value_t &value) noexcept {
 }
 
 void bh::Drumstick::request_calibration() noexcept {
-  ESP_ERROR_CHECK(bh::set_led(bh::GREEN_LED_PIN, true));
+  ESP_ERROR_CHECK(bh::set_led<bh::GREEN_LED_PIN>(true));
   m_tracking.invalidate();
   m_top_hit_speed = 0.0f;
-  set_condition<true, Condition::reset_pending>(m_condition);
-  set_condition<false, Condition::has_orientation, Condition::hit_armed>(
-      m_condition);
+  m_reset_pending = true;
+  m_has_orientation = false;
+  m_hit_armed = false;
 }
 
 ::esp_err_t bh::Drumstick::start_battery_monitor() noexcept {
@@ -679,10 +667,13 @@ void bh::Drumstick::loop() noexcept {
       int battery_mv = 0;
       const auto status = read_battery_mv(battery_mv);
       if (status == ESP_OK) {
-        battery_low = battery_low ? battery_mv < BATTERY_RECOVERED_MV
-                                  : battery_mv <= BATTERY_LOW_MV;
-        ESP_ERROR_CHECK(bh::set_led(bh::RED_LED_PIN, battery_low));
-        ESP_LOGD("sticks", "Battery: %d mV", battery_mv);
+        const bool low = battery_low ? battery_mv < BATTERY_RECOVERED_MV
+                                     : battery_mv <= BATTERY_LOW_MV;
+        if (low != battery_low) {
+          battery_low = low;
+          ESP_ERROR_CHECK(bh::set_led<bh::RED_LED_PIN>(low));
+          ESP_LOGD("sticks", "Battery: %d mV", battery_mv);
+        }
       } else {
         ESP_LOGW("sticks", "Battery read failed: %s",
                  ::esp_err_to_name(status));

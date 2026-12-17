@@ -138,8 +138,13 @@ also printed as two consecutive USB-console lines compatible with
 
 The BNO085 is configured at 100 kHz I2C with a 20 ms clock-stretch allowance.
 The driver requests rotation-vector and calibrated-gyroscope reports at 100 Hz.
-The existing gyro detector arms on a downstroke and fires as it slows or reverses.
-Its thresholds and roll-dependent axis selection remain in `main/Drumstick.cpp`.
+Each valid orientation report updates the cached gyro direction. The firmware
+subtracts the calibration roll from the current roll and selects the nearest
+quarter turn in [Utils.hpp](include/Utils.hpp). Release builds calculate only
+roll. Debug builds also calculate pitch and yaw for serial hit records.
+The detector in [Drumstick.cpp](main/Drumstick.cpp) uses the cached direction
+to select the signed Y or Z gyro reading. It arms on a downstroke and fires
+as the stroke slows or reverses.
 `HIT_SPEED_SCALE` preserves its existing tuning and is independent of the sphere
 radius. The active-low state/calibration button uses both GPIO edges and a 10 ms
 stable-level debounce window on both press and release. A press shorter than
@@ -169,6 +174,8 @@ Every ten seconds while awake, the firmware averages 16 calibrated ADC readings
 and doubles the result. That gives 6 voltage checks (96 individual ADC readings)
 per minute, with sampling paused in deep sleep. The red LED turns on at or below 3.70 V and turns off
 at or above 3.85 V. Between those thresholds it retains its previous state.
+After startup, the monitor updates the LED and logs the voltage at debug
+level only when the warning state changes.
 The warning targets roughly 20% remaining. The actual percentage depends on
 the cell and the current drawn while measuring.
 See the [XIAO ESP32-C6 pin map and battery guide](https://wiki.seeedstudio.com/xiao_esp32c6_getting_started/#reading-battery-voltage).
@@ -177,7 +184,9 @@ See the [XIAO ESP32-C6 pin map and battery guide](https://wiki.seeedstudio.com/x
 
 `include/SpherePosition.hpp` contains `SphereConfig`: the default radius is
 **0.275 m (27.5 cm)**, the chest center is `{0, 0, 0}`, and `tip_axis` is sensor
-**+X**. Build with `-DRADIUS=0.27` for 27 cm. Change `tip_axis` if a different
+**+X**. The center and tip axis are compile-time constants. You can change
+the radius at runtime with the serial command `R 27` or set the default to
+27 cm with `-DRADIUS=0.27`. Change `tip_axis` and rebuild if a different
 sensor-local axis points along the stick toward its tip, for example `{0, -1, 0}`
 for -Y. Verify the mounting before judging the position estimate.
 

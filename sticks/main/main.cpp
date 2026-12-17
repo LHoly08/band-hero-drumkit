@@ -27,8 +27,9 @@ extern "C" void app_main() {
   // Wait for a settled release before arming low-level button wakeup.
   bh::wait_for_button_release();
 
+  ESP_ERROR_CHECK(bh::set_led<bh::GREEN_LED_PIN>(false));
+  ESP_ERROR_CHECK(bh::set_led<bh::RED_LED_PIN>(false));
   for (const auto pin : {bh::GREEN_LED_PIN, bh::RED_LED_PIN}) {
-    ESP_ERROR_CHECK(bh::set_led(pin, false));
     ESP_ERROR_CHECK(::gpio_hold_en(pin));
   }
   ESP_ERROR_CHECK(::gpio_set_level(bh::SENSOR_RESET_PIN, 0));

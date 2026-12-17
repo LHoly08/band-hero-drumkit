@@ -49,6 +49,13 @@ placeholder. On the stick, send `M` followed by a space and the base’s
 12-digit station MAC over serial to save the receiver. On the base, set
 **Hub MAC address** in the web editor and save the kit to override the build default.
 
+## Hardware benchmark
+
+The [inverse square root benchmark](benchmarks/inverse-sqrt/README.md)
+compares the standard calculation with two fast approximations on the ESP32-C6
+and ESP32-S3. It runs from RAM and reports cycles per input and numerical
+error. Reset the board to resume the installed firmware.
+
 ## C++ namespace convention
 
 Qualify symbols defined in another file, even when they belong to the current

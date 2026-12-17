@@ -2,6 +2,7 @@
 #define BH_UTILS
 
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <numbers>
@@ -31,7 +32,9 @@ constexpr ::gpio_num_t GREEN_LED_PIN = ::GPIO_NUM_20;
 constexpr ::gpio_num_t RED_LED_PIN = ::GPIO_NUM_19;
 constexpr ::gpio_num_t SENSOR_RESET_PIN = ::GPIO_NUM_21;
 
-inline ::esp_err_t set_led(::gpio_num_t pin, bool on) noexcept {
+template <::gpio_num_t pin>
+[[gnu::always_inline]]
+inline ::esp_err_t set_led(bool on) noexcept {
   return ::gpio_set_level(pin, on ? 0 : 1);
 }
 
@@ -67,7 +70,9 @@ enum class Direction : std::uint8_t {
   NegativeImag,
 };
 
-inline Direction closest_direction(float radians) noexcept {
+/* ----- Closest Direction Implementations ----- */
+
+inline Direction closest_direction_reference(float radians) noexcept {
   constexpr float ONE_OVER_HALF_PI = 1.0f / (std::numbers::pi_v<float> * 0.5f);
   constexpr float TWO_PI = std::numbers::pi_v<float> * 2.0f;
 
@@ -77,6 +82,46 @@ inline Direction closest_direction(float radians) noexcept {
 
   return static_cast<Direction>(quadrant & 0b11);
 }
+
+inline Direction closest_direction_threshold(float radians) noexcept {
+  constexpr float QUARTER_PI = std::numbers::pi_v<float> / 4.0f;
+
+  const float angle = std::abs(radians);
+
+  if (angle < QUARTER_PI || angle >= 7.0f * QUARTER_PI) {
+    return Direction::PositiveReal;
+  }
+  if (angle >= 3.0f * QUARTER_PI && angle <= 5.0f * QUARTER_PI) {
+    return Direction::NegativeReal;
+  }
+
+  const bool positive = (radians > 0.0f) != (angle > 5.0f * QUARTER_PI);
+
+  return positive ? Direction::PositiveImag : Direction::NegativeImag;
+}
+
+inline Direction closest_direction(float radians) noexcept {
+  constexpr auto threshold = [](float multiplier) consteval -> std::uint32_t {
+    constexpr float QUARTER_PI = std::numbers::pi_v<float> / 4.0f;
+    return std::bit_cast<std::uint32_t>(multiplier * QUARTER_PI);
+  };
+
+  const auto bits = std::bit_cast<std::uint32_t>(radians);
+  const auto magnitude = bits & 0x7FFFFFFFu;
+  const bool negative = bits >> 31;
+
+  if (magnitude < threshold(1.0f) || magnitude >= threshold(7.0f)) {
+    return Direction::PositiveReal;
+  }
+  if (magnitude >= threshold(3.0f) && magnitude <= threshold(5.0f)) {
+    return Direction::NegativeReal;
+  }
+  const bool positive = negative == (magnitude > threshold(5.0f));
+
+  return positive ? Direction::PositiveImag : Direction::NegativeImag;
+}
+
+/* ----- End of Closest Direction Implementations ----- */
 
 } // namespace bh
 

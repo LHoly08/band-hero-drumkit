@@ -27,18 +27,21 @@ public:
   void loop() noexcept;
 
 private:
-  bh::Coordinates m_offset{};
-  bh::Coordinates m_rotation{};
+  std::uint64_t m_orientation_report_us{};
   bh::SpherePosition m_tracking{};
   std::uint32_t m_orientation_us{};
-  std::uint64_t m_orientation_report_us{};
+#if BH_DEBUG
+  // The hit log includes all three angles relative to calibration.
+  bh::Coordinates m_offset{};
+  bh::Coordinates m_relative_rotation{};
+#else
+  float m_roll_offset{};
+#endif
   float m_top_hit_speed{};
-  /*
-   has_orientation - 0
-   hit_armed - 1
-   reset_pending - 2
-  */
-  std::uint8_t m_condition{};
+  bh::Direction m_direction{};
+  bool m_has_orientation{};
+  bool m_hit_armed{};
+  bool m_reset_pending{};
   ::adc_oneshot_unit_handle_t m_battery_adc{};
   ::adc_cali_handle_t m_battery_calibration{};
   ::i2c_master_bus_handle_t m_bus{};
